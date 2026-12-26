@@ -8,6 +8,8 @@ Under the hood it flips `pmset -a disablesleep 1/0`.
 
 ⭐ **If LidAwake is useful to you, please [star this repo](https://github.com/yeshrajawat/LidAwake)!** It helps other people find it.
 
+<p align="center"><img src="docs/screenshot.png" width="400" alt="LidAwake menu with the switch on and a timer counting down"></p>
+
 ## Install
 
 ### Easiest: ask Claude
@@ -59,6 +61,7 @@ Check the current state anytime with `pmset -g | grep SleepDisabled`.
 - **Battery:** drains faster; best used on power.
 - **Persists:** without a timer, the setting survives quitting the app and rebooting. Switch it off before quitting, or run `sudo pmset -a disablesleep 0`.
 - **Timer and reboot:** a restart cancels a running timer, but sleep stays disabled. Switch it off after rebooting.
+- **Versions 1.0 to 1.2:** their timer never switched off. Update to 1.3 or later.
 
 ## Build from source
 

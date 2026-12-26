@@ -24,5 +24,5 @@ To uninstall: quit the app, run `sudo pmset -a disablesleep 0`, then delete `/Ap
 - `main.swift`: the whole app. `Info.plist`: bundle metadata and version.
 - `./build.sh`: builds a universal `LidAwake.app` and `LidAwake.zip` (both git-ignored).
 - `icon/make_icon.swift`: draws the icon. See README for the regenerate command.
-- Timer auto-off is a root background job tracked in `/var/run/lidawake-timer.pid`.
+- Timer auto-off is a launchd system job, `local.lidawake.timer` (plist in `/var/run`). Check it with `sudo launchctl print system/local.lidawake.timer`.
 - Releases: bump `CFBundleShortVersionString` and `CFBundleVersion` in `Info.plist`, commit, push, tag `vX.Y`, then `gh release create vX.Y LidAwake.zip`. The asset must be named `LidAwake.zip` so the installer's "latest" link keeps working.

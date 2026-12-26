@@ -121,8 +121,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if !on {
             statusLabel.stringValue = "Off — Mac sleeps normally"
-        } else if let r = remaining {
+        } else if let r = remaining, r > 0 {
             statusLabel.stringValue = "On — turns off in \(format(r))"
+        } else if remaining != nil {
+            statusLabel.stringValue = "On — timer ended, switch off to sleep"
         } else {
             statusLabel.stringValue = "On — until you turn it off"
         }
@@ -132,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         img?.isTemplate = true
         statusItem.button?.image = img
         statusItem.button?.imagePosition = .imageLeading
-        statusItem.button?.title = (on && remaining != nil) ? " " + format(remaining!) : ""
+        statusItem.button?.title = (on && (remaining ?? 0) > 0) ? " " + format(remaining!) : ""
     }
 
     private func format(_ s: Int) -> String {
@@ -154,17 +156,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         apply(on: true, seconds: sender.tag)
     }
 
-    /// Runs one privileged shell command (one password prompt). With a timer, a root-owned
-    /// background job turns sleep back on, so it works even if this app quits or the user
-    /// is away from the keyboard.
+    /// Runs one privileged shell command (one password prompt). With a timer, the auto-off is
+    /// handed to launchd as a system job, so it still runs after this command returns, if the
+    /// app quits, or while the user is away.
     private func apply(on: Bool, seconds: Int?) {
-        let pidFile = "/var/run/lidawake-timer.pid"
-        // Cancel any running auto-off job first.
-        var cmd = "if [ -f \(pidFile) ]; then kill $(cat \(pidFile)) 2>/dev/null; rm -f \(pidFile); fi; "
+        let label = "local.lidawake.timer"
+        let plistPath = "/var/run/\(label).plist"
+        // Cancel any running auto-off job first (the pid file is from versions 1.0-1.2).
+        var cmd = "/bin/launchctl bootout system/\(label) 2>/dev/null; rm -f \(plistPath); "
+        cmd += "if [ -f /var/run/lidawake-timer.pid ]; then kill $(cat /var/run/lidawake-timer.pid) 2>/dev/null; rm -f /var/run/lidawake-timer.pid; fi; "
         if on {
             cmd += "/usr/bin/pmset -a disablesleep 1"
-            if let s = seconds {
-                cmd += "; /usr/bin/nohup /bin/sh -c 'sleep \(s); /usr/bin/pmset -a disablesleep 0; rm -f \(pidFile)' >/dev/null 2>&1 & echo $! > \(pidFile)"
+            if let s = seconds, let tmp = writeTimerPlist(label: label, seconds: s, plistPath: plistPath) {
+                cmd += "; cp '\(tmp)' \(plistPath); chown root:wheel \(plistPath); chmod 644 \(plistPath)"
+                cmd += "; /bin/launchctl bootstrap system \(plistPath)"
             }
         } else {
             cmd += "/usr/bin/pmset -a disablesleep 0"
@@ -178,6 +183,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         lastPmsetCheck = .distantPast   // force a fresh read
         refresh()
+    }
+
+    /// Writes the launchd job for the auto-off to a temp file and returns its path.
+    private func writeTimerPlist(label: String, seconds: Int, plistPath: String) -> String? {
+        let job: [String: Any] = [
+            "Label": label,
+            "ProgramArguments": ["/bin/sh", "-c",
+                "sleep \(seconds); /usr/bin/pmset -a disablesleep 0; rm -f \(plistPath); /bin/launchctl bootout system/\(label)"],
+            "RunAtLoad": true,
+            "KeepAlive": false,
+        ]
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(label).plist")
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: job, format: .xml, options: 0),
+              (try? data.write(to: url)) != nil else { return nil }
+        return url.path
     }
 
     func menuWillOpen(_ menu: NSMenu) {

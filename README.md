@@ -1,3 +1,5 @@
+<p align="center"><img src="icon/AppIcon-1024.png" width="160" alt="LidAwake icon"></p>
+
 # LidAwake ☕
 
 A tiny macOS menu bar app with one toggle: **keep your Mac running with the lid closed** — no external display needed.
@@ -44,6 +46,12 @@ Check the current state anytime with `pmset -g | grep SleepDisabled`.
 
 ```sh
 ./build.sh   # produces LidAwake.app and LidAwake.zip
+```
+
+The app icon is drawn in code. To change it, edit `icon/make_icon.swift`, then run:
+
+```sh
+swift icon/make_icon.swift && iconutil -c icns icon/AppIcon.iconset -o icon/AppIcon.icns && rm -rf icon/AppIcon.iconset
 ```
 
 Needs the Xcode Command Line Tools (`xcode-select --install`).

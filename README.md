@@ -1,0 +1,49 @@
+# LidAwake ☕
+
+A tiny macOS menu bar app with one toggle: **keep your Mac running with the lid closed** — no external display needed.
+
+Under the hood it flips `pmset -a disablesleep 1/0`.
+
+## Install
+
+1. Download `LidAwake.zip` from [Releases](../../releases), unzip, and move `LidAwake.app` to `/Applications`.
+2. The app isn't notarized, so the first launch is blocked. Either:
+   - Right-click the app → **Open** → **Open**, or
+   - **System Settings → Privacy & Security → Open Anyway**, or
+   - run `xattr -cr /Applications/LidAwake.app`
+3. A cup icon appears in the menu bar.
+
+Requires macOS 13+. Universal binary (Apple Silicon + Intel).
+
+## Usage
+
+Click the cup in the menu bar:
+
+- **Switch:** flip *Keep Awake with Lid Closed* on or off. When on, it stays on until you turn it off.
+- **Timer:** under *Keep awake for…* pick 15 min, 30 min, 1 h, 2 h, 4 h or 8 h. It turns on and switches itself off when the time is up. The countdown shows next to the cup.
+
+Each change asks for an admin password once, because changing power settings requires it. The auto-off runs as a system job, so it still fires if you quit the app or walk away.
+
+- Filled cup: on. The Mac won't sleep, even with the lid closed.
+- Outline cup: off. Normal sleep.
+
+Check the current state anytime with `pmset -g | grep SleepDisabled`.
+
+## ⚠️ Caveats
+
+- **Heat:** don't put a running Mac in a bag or on a soft surface while this is on.
+- **Battery:** drains faster; best used on power.
+- **Persists:** without a timer, the setting survives quitting the app and rebooting. Switch it off before quitting, or run `sudo pmset -a disablesleep 0`.
+- **Timer and reboot:** a restart cancels a running timer, but sleep stays disabled. Switch it off after rebooting.
+
+## Build from source
+
+```sh
+./build.sh   # produces LidAwake.app and LidAwake.zip
+```
+
+Needs the Xcode Command Line Tools (`xcode-select --install`).
+
+## License
+
+MIT

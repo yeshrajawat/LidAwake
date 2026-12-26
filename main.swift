@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 /// Menu bar app that keeps the Mac awake with the lid closed (pmset disablesleep),
 /// with an on/off switch and an optional auto-off timer.
@@ -8,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusLabel = NSTextField(labelWithString: "")
     private var durationItems: [NSMenuItem] = []
     private var tick: Timer?
+    private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
 
     private let endKey = "timerEndDate"
 
@@ -51,6 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
+        loginItem.target = self
+        menu.addItem(loginItem)
         menu.addItem(NSMenuItem(title: "Quit LidAwake", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
 
@@ -58,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tick = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
         RunLoop.main.add(tick!, forMode: .common)
         refresh()
+        refreshLoginItem()
     }
 
     private func makeSwitchRow() -> NSView {
@@ -178,6 +183,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         lastPmsetCheck = .distantPast
         refresh()
+        refreshLoginItem()
+    }
+
+    // MARK: - Launch at login
+
+    private func refreshLoginItem() {
+        switch SMAppService.mainApp.status {
+        case .enabled:
+            loginItem.state = .on
+            loginItem.title = "Launch at Login"
+        case .requiresApproval:
+            loginItem.state = .mixed
+            loginItem.title = "Launch at Login (allow in System Settings)"
+        default:
+            loginItem.state = .off
+            loginItem.title = "Launch at Login"
+        }
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled || service.status == .requiresApproval {
+                try service.unregister()
+            } else {
+                try service.register()
+                if service.status == .requiresApproval {
+                    SMAppService.openSystemSettingsLoginItems()
+                }
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Couldn't change Launch at Login"
+            alert.informativeText = error.localizedDescription
+                + "\n\nTip: move LidAwake.app to the Applications folder and try again."
+            alert.runModal()
+        }
+        refreshLoginItem()
     }
 }
 

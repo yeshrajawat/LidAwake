@@ -4,6 +4,8 @@ A tiny macOS menu bar app with one toggle: **keep your Mac running with the lid 
 
 Under the hood it flips `pmset -a disablesleep 1/0`.
 
+⭐ **If LidAwake is useful to you, please [star this repo](https://github.com/yeshrajawat/LidAwake)!** It helps other people find it.
+
 ## Install
 
 1. Download `LidAwake.zip` from [Releases](../../releases), unzip, and move `LidAwake.app` to `/Applications`.
@@ -27,6 +29,8 @@ Each change asks for an admin password once, because changing power settings req
 - Filled cup: on. The Mac won't sleep, even with the lid closed.
 - Outline cup: off. Normal sleep.
 
+- **Launch at Login:** tick it in the menu to start LidAwake automatically when you log in. If macOS asks, allow it in **System Settings → General → Login Items**.
+
 Check the current state anytime with `pmset -g | grep SleepDisabled`.
 
 ## ⚠️ Caveats
@@ -43,6 +47,10 @@ Check the current state anytime with `pmset -g | grep SleepDisabled`.
 ```
 
 Needs the Xcode Command Line Tools (`xcode-select --install`).
+
+## Support
+
+If this saved you from buying a dongle, a ⭐ on [GitHub](https://github.com/yeshrajawat/LidAwake) is much appreciated. Issues and pull requests are welcome too.
 
 ## License
 

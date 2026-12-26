@@ -10,6 +10,24 @@ Under the hood it flips `pmset -a disablesleep 1/0`.
 
 ## Install
 
+### Easiest: ask Claude
+
+If you use [Claude Code](https://claude.com/claude-code), just paste this:
+
+> Install LidAwake from https://github.com/yeshrajawat/LidAwake
+
+Claude follows the steps here: it runs the installer below and tells you how to use the app.
+
+### One command in Terminal
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yeshrajawat/LidAwake/main/install.sh | bash
+```
+
+This downloads the latest release into `/Applications`, clears the "unidentified developer" block and opens the app. Run it again any time to update.
+
+### Manual download
+
 1. Download `LidAwake.zip` from [Releases](../../releases), unzip, and move `LidAwake.app` to `/Applications`.
 2. The app isn't notarized, so the first launch is blocked. Either:
    - Right-click the app → **Open** → **Open**, or

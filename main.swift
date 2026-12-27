@@ -55,6 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         loginItem.target = self
         menu.addItem(loginItem)
+        menu.addItem(.separator())
+        menu.addItem(item("About LidAwake", symbol: "info.circle", action: #selector(showAbout)))
+        menu.addItem(item("Report an Issue…", symbol: "exclamationmark.bubble", action: #selector(reportIssue)))
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit LidAwake", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
 
@@ -305,6 +309,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastPmsetCheck = .distantPast
         refresh()
         refreshLoginItem()
+    }
+
+    // MARK: - About and issue reporting
+
+    private let repoURL = URL(string: "https://github.com/yeshrajawat/LidAwake")!
+    private let authorURL = URL(string: "https://github.com/yeshrajawat")!
+
+    private func item(_ title: String, symbol: String, action: Selector) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        i.target = self
+        i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        return i
+    }
+
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+    }
+
+    @objc private func showAbout() {
+        let credits = NSMutableAttributedString()
+        let center = NSMutableParagraphStyle()
+        center.alignment = .center
+        let base: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: center,
+        ]
+        func add(_ text: String, link: URL? = nil) {
+            var attrs = base
+            if let link { attrs[.link] = link }
+            credits.append(NSAttributedString(string: text, attributes: attrs))
+        }
+        add("Keep your Mac awake with the lid closed.\n\n")
+        add("Made by ")
+        add("@yeshrajawat", link: authorURL)
+        add(" on GitHub\n")
+        add("Source code, updates and help: ")
+        add("github.com/yeshrajawat/LidAwake", link: repoURL)
+        add("\n\n⭐ If LidAwake helps you, please star the project!")
+
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "LidAwake",
+            .applicationVersion: appVersion,
+            .version: "",
+            .credits: credits,
+        ])
+    }
+
+    /// Opens a new GitHub issue with the app and macOS version filled in (no personal data).
+    @objc private func reportIssue() {
+        var arch = "unknown"
+        #if arch(arm64)
+        arch = "Apple Silicon"
+        #elseif arch(x86_64)
+        arch = "Intel"
+        #endif
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let body = """
+            **What happened?**
+
+
+            **What did you expect?**
+
+
+            **Steps to reproduce**
+            1.
+
+            ---
+            LidAwake \(appVersion) · macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion) · \(arch)
+            """
+        var c = URLComponents(url: repoURL.appendingPathComponent("issues/new"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "body", value: body)]
+        NSWorkspace.shared.open(c.url ?? repoURL.appendingPathComponent("issues"))
     }
 
     // MARK: - Launch at login

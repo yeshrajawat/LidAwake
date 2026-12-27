@@ -57,6 +57,8 @@ The auto-off runs as a launchd job, so it still fires if you quit the app or wal
 
 - **Launch at Login:** tick it in the menu to start LidAwake automatically when you log in. If macOS asks, allow it in **System Settings → General → Login Items**.
 
+- **About LidAwake** shows the version and links to this project. **Report an Issue…** opens a new GitHub issue with your LidAwake and macOS version filled in.
+
 Check the current state anytime with `pmset -g | grep SleepDisabled`.
 
 ## ⚠️ Caveats

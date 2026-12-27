@@ -145,59 +145,160 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Actions
 
     @objc private func switchFlipped() {
-        if toggleSwitch.state == .on {
-            apply(on: true, seconds: nil)
-        } else {
-            apply(on: false, seconds: nil)
-        }
+        let turnOn = toggleSwitch.state == .on
+        runAfterMenuCloses { self.apply(on: turnOn, seconds: nil) }
     }
 
     @objc private func pickDuration(_ sender: NSMenuItem) {
-        apply(on: true, seconds: sender.tag)
+        let seconds = sender.tag
+        runAfterMenuCloses { self.apply(on: true, seconds: seconds) }
     }
 
-    /// Runs one privileged shell command (one password prompt). With a timer, the auto-off is
-    /// handed to launchd as a system job, so it still runs after this command returns, if the
-    /// app quits, or while the user is away.
-    private func apply(on: Bool, seconds: Int?) {
-        let label = "local.lidawake.timer"
-        let plistPath = "/var/run/\(label).plist"
-        // Cancel any running auto-off job first (the pid file is from versions 1.0-1.2).
-        var cmd = "/bin/launchctl bootout system/\(label) 2>/dev/null; rm -f \(plistPath); "
-        cmd += "if [ -f /var/run/lidawake-timer.pid ]; then kill $(cat /var/run/lidawake-timer.pid) 2>/dev/null; rm -f /var/run/lidawake-timer.pid; fi; "
-        if on {
-            cmd += "/usr/bin/pmset -a disablesleep 1"
-            if let s = seconds, let tmp = writeTimerPlist(label: label, seconds: s, plistPath: plistPath) {
-                cmd += "; cp '\(tmp)' \(plistPath); chown root:wheel \(plistPath); chmod 644 \(plistPath)"
-                cmd += "; /bin/launchctl bootstrap system \(plistPath)"
-            }
-        } else {
-            cmd += "/usr/bin/pmset -a disablesleep 0"
+    /// An open menu holds the keyboard, so a password dialog shown from inside it can't be
+    /// typed into. Close the menu, bring the app forward, then do the work.
+    private func runAfterMenuCloses(_ work: @escaping () -> Void) {
+        statusItem.menu?.cancelTracking()
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            work()
         }
-        let script = "do shell script \"\(cmd)\" with administrator privileges"
-        var error: NSDictionary?
-        NSAppleScript(source: script)?.executeAndReturnError(&error)
+    }
 
-        if error == nil {
+    // MARK: - Changing the setting
+
+    private let sudoersPath = "/etc/sudoers.d/lidawake"
+    private let declinedKey = "declinedPasswordFreeSetup"
+    private let agentLabel = "local.lidawake.timer"
+    private let legacySystemLabel = "local.lidawake.timer"   // 1.3 ran the timer as a root job
+
+    /// True when the sudoers rule lets us run pmset without a password.
+    private func hasPasswordFreeAccess() -> Bool {
+        return run("/usr/bin/sudo", ["-n", "-l", "/usr/bin/pmset", "-a", "disablesleep", "0"], quiet: true) == 0
+    }
+
+    private func apply(on: Bool, seconds: Int?) {
+        if !hasPasswordFreeAccess() && !UserDefaults.standard.bool(forKey: declinedKey) {
+            offerPasswordFreeSetup()
+        }
+
+        cancelTimerAgent()
+        var ok: Bool
+        if hasPasswordFreeAccess() {
+            ok = run("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "disablesleep", on ? "1" : "0"]) == 0
+            if ok, on, let s = seconds { ok = startTimerAgent(seconds: s) }
+        } else {
+            ok = applyWithPasswordPrompt(on: on, seconds: seconds)
+        }
+
+        if ok {
             timerEnd = (on && seconds != nil) ? Date().addingTimeInterval(TimeInterval(seconds!)) : nil
         }
         lastPmsetCheck = .distantPast   // force a fresh read
         refresh()
     }
 
-    /// Writes the launchd job for the auto-off to a temp file and returns its path.
-    private func writeTimerPlist(label: String, seconds: Int, plistPath: String) -> String? {
+    /// One-time setup: installs a sudoers rule that allows only `pmset -a disablesleep 0/1`.
+    private func offerPasswordFreeSetup() {
+        let alert = NSAlert()
+        alert.messageText = "Switch LidAwake on and off without a password?"
+        alert.informativeText = """
+            Changing this setting needs administrator rights. LidAwake can ask for your password             once, and then allow your account to run only these two commands without a password:
+
+              pmset -a disablesleep 1
+              pmset -a disablesleep 0
+
+            Nothing else is allowed. You can undo it later: see the README.
+            """
+        alert.addButton(withTitle: "Set Up (asks for password once)")
+        alert.addButton(withTitle: "Ask Every Time")
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            UserDefaults.standard.set(true, forKey: declinedKey)
+            return
+        }
+        let comment = "# Installed by LidAwake: lets admin users switch lid-closed sleep without a password."
+        let rule = "%admin ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1"
+        let tmp = "/private/tmp/lidawake.sudoers.$$"
+        let cmd = "printf '%s\\n' '\(comment)' '\(rule)' > \(tmp) && /usr/sbin/visudo -cf \(tmp) >/dev/null"
+            + " && chown root:wheel \(tmp) && chmod 440 \(tmp) && mv \(tmp) \(sudoersPath)"
+            + " || { rm -f \(tmp); exit 1; }"
+            // Clean up the root timer job left by version 1.3.
+            + "; /bin/launchctl bootout system/\(legacySystemLabel) 2>/dev/null; rm -f /var/run/\(legacySystemLabel).plist; true"
+        _ = runWithAdminPrompt(cmd)
+    }
+
+    /// Fallback when the user chose "Ask Every Time": one password prompt per change.
+    private func applyWithPasswordPrompt(on: Bool, seconds: Int?) -> Bool {
+        let path = "/var/run/\(legacySystemLabel).plist"
+        var cmd = "/bin/launchctl bootout system/\(legacySystemLabel) 2>/dev/null; rm -f \(path); "
+        cmd += "/usr/bin/pmset -a disablesleep \(on ? 1 : 0)"
+        if on, let s = seconds {
+            // Without the sudoers rule the auto-off needs root: hand it to launchd as a system job.
+            guard let tmp = writeJobPlist(label: legacySystemLabel, script:
+                "sleep \(s); /usr/bin/pmset -a disablesleep 0; rm -f \(path); /bin/launchctl bootout system/\(legacySystemLabel)")
+            else { return false }
+            cmd += "; cp '\(tmp.path)' \(path); chown root:wheel \(path); chmod 644 \(path); /bin/launchctl bootstrap system \(path)"
+        }
+        return runWithAdminPrompt(cmd)
+    }
+
+    // MARK: - Timer (user launchd agent, needs the sudoers rule)
+
+    private var uidDomain: String { "gui/\(getuid())" }
+
+    private var agentPlistURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("LidAwake", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("\(agentLabel).plist")
+    }
+
+    /// Runs in the user's own launchd domain, so it survives the app quitting and needs no password.
+    private func startTimerAgent(seconds: Int) -> Bool {
+        let url = agentPlistURL
+        guard writeJobPlist(label: agentLabel, script:
+            "sleep \(seconds); /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0; /bin/launchctl bootout \(uidDomain)/\(agentLabel)",
+            to: url) != nil else { return false }
+        return run("/bin/launchctl", ["bootstrap", uidDomain, url.path]) == 0
+    }
+
+    private func cancelTimerAgent() {
+        run("/bin/launchctl", ["bootout", "\(uidDomain)/\(agentLabel)"], quiet: true)
+    }
+
+    /// Writes a run-once launchd job and returns its URL.
+    @discardableResult
+    private func writeJobPlist(label: String, script: String, to url: URL? = nil) -> URL? {
         let job: [String: Any] = [
             "Label": label,
-            "ProgramArguments": ["/bin/sh", "-c",
-                "sleep \(seconds); /usr/bin/pmset -a disablesleep 0; rm -f \(plistPath); /bin/launchctl bootout system/\(label)"],
+            "ProgramArguments": ["/bin/sh", "-c", script],
             "RunAtLoad": true,
             "KeepAlive": false,
         ]
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(label).plist")
+        let dest = url ?? FileManager.default.temporaryDirectory.appendingPathComponent("\(label).plist")
         guard let data = try? PropertyListSerialization.data(fromPropertyList: job, format: .xml, options: 0),
-              (try? data.write(to: url)) != nil else { return nil }
-        return url.path
+              (try? data.write(to: dest)) != nil else { return nil }
+        return dest
+    }
+
+    // MARK: - Process helpers
+
+    @discardableResult
+    private func run(_ path: String, _ args: [String], quiet: Bool = false) -> Int32 {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return -1 }
+        p.waitUntilExit()
+        return p.terminationStatus
+    }
+
+    private func runWithAdminPrompt(_ cmd: String) -> Bool {
+        let escaped = cmd.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        var error: NSDictionary?
+        NSAppleScript(source: "do shell script \"\(escaped)\" with administrator privileges")?.executeAndReturnError(&error)
+        return error == nil
     }
 
     func menuWillOpen(_ menu: NSMenu) {

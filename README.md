@@ -46,7 +46,11 @@ Click the cup in the menu bar:
 - **Switch:** flip *Keep Awake with Lid Closed* on or off. When on, it stays on until you turn it off.
 - **Timer:** under *Keep awake for…* pick 15 min, 30 min, 1 h, 2 h, 4 h or 8 h. It turns on and switches itself off when the time is up. The countdown shows next to the cup.
 
-Each change asks for an admin password once, because changing power settings requires it. The auto-off runs as a system job, so it still fires if you quit the app or walk away.
+**Password:** changing this setting needs administrator rights. The first time, LidAwake offers a one-time setup: enter your password once, and your account may then run exactly `pmset -a disablesleep 1` and `pmset -a disablesleep 0` without a password, nothing else. After that, the switch and the timer never ask again. Choose **Ask Every Time** if you'd rather enter your password for each change.
+
+To undo the setup: `sudo rm /etc/sudoers.d/lidawake`
+
+The auto-off runs as a launchd job, so it still fires if you quit the app or walk away.
 
 - Filled cup: on. The Mac won't sleep, even with the lid closed.
 - Outline cup: off. Normal sleep.
